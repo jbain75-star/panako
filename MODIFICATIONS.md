@@ -17,9 +17,11 @@ Changed by AudioScout, 2026:
   entries without deleting unrelated files in the cache directory.
   [Paired Java lookup results](https://github.com/jbain75-star/AudioScout/blob/devin/1797509310-panako-combined-v2/fingerprint-service/docs/compact-storage-v2.md#paired-java-lookup-benchmark)
   cover 200k/min with packing paused and active, and a 30-minute 76k/min
-  folding soak. All paired hit digests matched, but the no-regression
-  latency gate was not met consistently. The pacing and reader follow-up
-  candidates were not adopted.
+  folding soak. The pressure-triggered follow-up measured 30 minutes at
+  76k/min and 10 minutes at 200k/min, with all 600 paired hit digests and
+  row counts matching. Lookup medians stayed within 5%, but the 76k wide
+  p95 was 9.2% higher and the segment count was not flat across the entire
+  soak. The no-regression gate remains open.
 
 - **Ordered compact lookup merge** (27 November): retrieve the same per-hash
   capped, excluded and deduplicated tuples using `DISTINCT ON` over `UNION ALL`.
