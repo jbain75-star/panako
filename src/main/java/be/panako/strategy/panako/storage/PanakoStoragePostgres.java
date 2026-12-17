@@ -285,10 +285,20 @@ public class PanakoStoragePostgres implements PanakoStorage {
 			try (ResultSet r = statement.executeQuery("SELECT version FROM panako_fingerprint_compact_meta WHERE singleton")) {
 				if (!r.next() || r.getInt(1) != 1) throw new IllegalStateException("Unsupported compact storage schema");
 			}
+			boolean segmentsInstalled;
+			try (ResultSet r = statement.executeQuery("SELECT to_regprocedure('panako_compact_schema_v2()') IS NOT NULL")) {
+				r.next(); segmentsInstalled = r.getBoolean(1);
+			}
 			if (!compact) {
 				try (ResultSet r = statement.executeQuery("SELECT EXISTS(SELECT 1 FROM panako_fingerprint_hash_packed)")) {
 					r.next();
 					if (r.getBoolean(1)) throw new IllegalStateException("Packed fingerprints require PANAKO_PG_COMPACT=TRUE");
+				}
+				if (segmentsInstalled) {
+					try (ResultSet r = statement.executeQuery("SELECT EXISTS(SELECT 1 FROM panako_fingerprint_hash_segments_v2)")) {
+						r.next();
+						if (r.getBoolean(1)) throw new IllegalStateException("Segmented fingerprints require PANAKO_PG_COMPACT=TRUE");
+					}
 				}
 			} else {
 				// Resolve both views now; never turn an unavailable store into an empty answer.
@@ -299,10 +309,6 @@ public class PanakoStoragePostgres implements PanakoStorage {
 						+ "AND to_regprocedure('panako_compact_delete_resource(integer)') IS NOT NULL "
 						+ "AND to_regprocedure('panako_compact_delete_fingerprints(bigint[],integer[],integer[],integer[])') IS NOT NULL")) {
 					r.next(); if (!r.getBoolean(1)) throw new IllegalStateException("Incomplete compact storage schema");
-				}
-				boolean segmentsInstalled;
-				try (ResultSet r = statement.executeQuery("SELECT to_regprocedure('panako_compact_schema_v2()') IS NOT NULL")) {
-					r.next(); segmentsInstalled = r.getBoolean(1);
 				}
 				segmentedCompact = segmentsInstalled;
 			}

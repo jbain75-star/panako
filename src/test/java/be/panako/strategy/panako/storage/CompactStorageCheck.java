@@ -14,6 +14,24 @@ public final class CompactStorageCheck {
     public static void main(String[] args) throws Exception {
         String url = System.getenv("PANAKO_PG_URL");
         require(url != null && url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/ear_storage_benchmark_engine_[a-z0-9_]+"), "Use an isolated local engine test DB");
+        if (args.length == 1 && args[0].equals("--expect-segments-only-refusal")) {
+            require("false".equalsIgnoreCase(System.getenv("PANAKO_PG_COMPACT")), "Disable compact mode for refusal check");
+            try (Connection c=DriverManager.getConnection(url,System.getenv("PANAKO_PG_USER"),"");
+                 Statement st=c.createStatement();
+                 ResultSet r=st.executeQuery("SELECT NOT EXISTS (SELECT 1 FROM panako_fingerprint_hash_packed)"
+                         + " AND EXISTS (SELECT 1 FROM panako_fingerprint_hash_segments_v2)")) {
+                require(r.next() && r.getBoolean(1),"Fixture must contain segments and no v1 packed hashes");
+            }
+            boolean refused = false;
+            try {
+                new PanakoStoragePostgres().close();
+            } catch (IllegalStateException expected) {
+                refused = expected.getMessage().equals("Segmented fingerprints require PANAKO_PG_COMPACT=TRUE");
+            }
+            require(refused, "Segments must not be silently invisible when compact mode is off");
+            System.out.println("SEGMENTS-ONLY NON-COMPACT REFUSAL: PASS");
+            return;
+        }
         if (args.length == 1 && args[0].equals("--expect-disabled-refusal")) {
             require("false".equalsIgnoreCase(System.getenv("PANAKO_PG_COMPACT")), "Disable compact mode for refusal check");
             boolean refused = false;
