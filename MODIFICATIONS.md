@@ -11,7 +11,10 @@ Changed by AudioScout, 2026:
   schema, read its hash segments in the same snapshot as the old packed
   arrays and write buffer, and delete from both generations. Stage one
   track in a connection-local table before taking the shared writer lock,
-  then publish all fingerprints and metadata in one commit.
+  then publish all fingerprints and metadata in one commit. Readers use the
+  v2-aware path even before the first segment appears, and non-compact startup
+  refuses a database containing segments. Staged clear invalidates Panako cache
+  entries without deleting unrelated files in the cache directory.
   [Paired Java lookup results](https://github.com/jbain75-star/AudioScout/blob/devin/1797509310-panako-combined-v2/fingerprint-service/docs/compact-storage-v2.md#paired-java-lookup-benchmark)
   cover 200k/min with packing paused and active, and a 30-minute 76k/min
   folding soak. All paired hit digests matched, but the no-regression

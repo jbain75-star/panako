@@ -687,7 +687,7 @@ public class PanakoStrategy extends Strategy {
 		PanakoStorage db = getStorage();
 		if (db instanceof PanakoStoragePostgres && ((PanakoStoragePostgres) db).stagesTrack()
 				&& (Config.getBoolean(Key.PANAKO_CACHE_TO_FILE) || Config.getBoolean(Key.PANAKO_USE_CACHED_PRINTS))) {
-			PanakoStorageFile.getInstance().clear();
+			PanakoStorageFile.getInstance().clearCacheEntries();
 		}
 		db.clear();
 	}

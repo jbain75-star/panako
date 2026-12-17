@@ -26,14 +26,16 @@ public final class StagedClearCheck {
         Path work = Files.createTempDirectory("panako-staged-clear-");
         Path cache = Files.createDirectory(work.resolve("cache"));
         Path stale = cache.resolve("42.tdb");
+        Path unrelated = cache.resolve("notes.txt");
         Path replacement = work.resolve("42.wav");
         try {
             Config.set(Key.PANAKO_CACHE_FOLDER, cache.toString());
-            Config.set(Key.PANAKO_CACHE_TO_FILE, "TRUE");
+            Config.set(Key.PANAKO_CACHE_TO_FILE, args.length == 0 ? "TRUE" : "FALSE");
             Config.set(Key.PANAKO_USE_CACHED_PRINTS, "TRUE");
             Config.set(Key.PANAKO_USE_GPU_EP_EXTRACTOR, "FALSE");
             Config.set(Key.PANAKO_STORAGE, "PG");
             Files.writeString(stale, "100 42 80 4 \n");
+            Files.writeString(unrelated, "not a Panako cache entry");
             int frames = 88_200;
             AudioFormat format = new AudioFormat(44_100, 16, 1, true, false);
             try (AudioInputStream audio = new AudioInputStream(
@@ -42,6 +44,9 @@ public final class StagedClearCheck {
             }
             PanakoStrategy strategy = new PanakoStrategy();
             strategy.clear();
+            if (!Files.exists(unrelated)) {
+                throw new AssertionError("Staged clear must preserve unrelated files in the extraction cache");
+            }
             strategy.store(replacement.toString(), "replacement silence");
             PanakoResourceMetadata saved = PanakoStoragePostgres.getInstance().getMetadata(42);
             if (saved == null || saved.numFingerprints != 0 || Files.exists(stale)) {
@@ -50,6 +55,7 @@ public final class StagedClearCheck {
             System.out.println("STAGED CLEAR INVALIDATES OLD EXTRACTION CACHE: PASS");
         } finally {
             Files.deleteIfExists(stale);
+            Files.deleteIfExists(unrelated);
             Files.deleteIfExists(cache);
             Files.deleteIfExists(replacement);
             Files.deleteIfExists(work);
