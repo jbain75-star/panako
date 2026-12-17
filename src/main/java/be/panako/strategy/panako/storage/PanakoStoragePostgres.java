@@ -634,19 +634,26 @@ public class PanakoStoragePostgres implements PanakoStorage {
 		queryQueue.get(threadID).add(queryHash);
 	}
 
-    /** Ordered merge of the same capped packed and recent tuples; one SQL snapshot. */
-    static final String COMPACT_QUERY_SQL = "SELECT q.query_hash,f.hash,f.resource_id,f.t,f.f FROM unnest(?) q(query_hash) "
+    private static final String COMPACT_QUERY_BOUNDS = "SELECT q.query_hash,f.hash,f.resource_id,f.t,f.f FROM unnest(?) q(query_hash) "
                     + "CROSS JOIN LATERAL (SELECT q.query_hash - ? AS low_hash, q.query_hash + ? AS high_hash, "
-                    + "?::integer[] AS avoid, ?::integer AS max_hits) bounds "
-                    + "JOIN LATERAL (SELECT DISTINCT ON (hash,resource_id,t,f) * FROM ("
+                    + "?::integer[] AS avoid, ?::integer AS max_hits) bounds ";
+
+    private static final String LEGACY_COMPACT_HITS = "SELECT DISTINCT ON (hash,resource_id,t,f) * FROM ("
                     + "(SELECT h.hash,h.resource_id,h.t,h.f FROM panako_fingerprint h "
                     + "WHERE h.hash BETWEEN bounds.low_hash AND bounds.high_hash AND h.resource_id <> ALL(bounds.avoid) "
                     + "ORDER BY h.hash,h.resource_id,h.t,h.f LIMIT nullif(greatest(bounds.max_hits,0),0)) "
                     + "UNION ALL SELECT * FROM panako_compact_packed_hits(bounds.low_hash,bounds.high_hash,bounds.avoid,bounds.max_hits)"
-                    + ") hits ORDER BY hash,resource_id,t,f LIMIT nullif(greatest(bounds.max_hits,0),0)) f ON true";
+                    + ") hits ORDER BY hash,resource_id,t,f LIMIT nullif(greatest(bounds.max_hits,0),0)";
 
-    static final String SEGMENTED_QUERY_SQL = "SELECT q.query_hash,f.hash,f.resource_id,f.t,f.f FROM unnest(?) q(query_hash) "
-                    + "CROSS JOIN LATERAL panako_compact_hits_v2(q.query_hash - ?,q.query_hash + ?,?::integer[],?::integer) f";
+    /** Ordered merge of the same capped packed and recent tuples; one SQL snapshot. */
+    static final String COMPACT_QUERY_SQL = COMPACT_QUERY_BOUNDS + "JOIN LATERAL (" + LEGACY_COMPACT_HITS + ") f ON true";
+
+    static final String SEGMENTED_QUERY_SQL = COMPACT_QUERY_BOUNDS
+                    + "CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM panako_fingerprint_hash_segments_v2 s "
+                    + "WHERE s.hash BETWEEN bounds.low_hash AND bounds.high_hash) AS has_segments OFFSET 0) mode "
+                    + "CROSS JOIN LATERAL (SELECT old.* FROM LATERAL (" + LEGACY_COMPACT_HITS + ") old WHERE NOT mode.has_segments "
+                    + "UNION ALL SELECT new.* FROM panako_compact_hits_v2(bounds.low_hash,bounds.high_hash,bounds.avoid,bounds.max_hits) new "
+                    + "WHERE mode.has_segments) f";
 
 	@Override
 	public void processQueryQueue(Map<Long, List<PanakoHit>> matchAccumulator, int range) {
