@@ -99,7 +99,9 @@ public class PanakoStrategy extends Strategy {
 		}else {
 			db = PanakoStorageMemory.getInstance();
 		}
-		if(Config.getBoolean(Key.PANAKO_CACHE_TO_FILE) && db != PanakoStorageFile.getInstance()) {
+		if(Config.getBoolean(Key.PANAKO_CACHE_TO_FILE)
+				&& !(db instanceof PanakoStoragePostgres && ((PanakoStoragePostgres) db).stagesTrack())
+				&& db != PanakoStorageFile.getInstance()) {
 			LOG.info("Using "+ db.getClass().getSimpleName() + " storage with caching front.");
 			db = new PanakoCachingStorage(PanakoStorageFile.getInstance(),db);
 		}else {
@@ -123,20 +125,17 @@ public class PanakoStrategy extends Strategy {
 			long hash = print.hash();
 			db.addToStoreQueue(hash, resourceID, print.t1,print.f1);
 		}
-		db.processStoreQueue();
-
 		//store meta-data as well
 		float duration = 0;
 		if(prints.size() != 0) {
 			duration = blocksToSeconds(prints.get(prints.size()-1).t3);
+		}
+		db.storeResource((long) resourceID,resource,duration,prints.size());
+		if(prints.size() != 0) {
 			LOG.info(String.format("Stored %d fingerprints for '%s', id: %d", prints.size() , resource ,resourceID));
 		}else {
 			LOG.warning("Warning: no prints extracted for " + resource);
 		}
-		int numberOfPrints = prints.size();
-		
-		db.storeMetadata((long) resourceID,resource,duration,numberOfPrints);
-		
 		//storage is done: 
 		//try to clear memory
 		System.gc();

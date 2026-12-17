@@ -7,6 +7,12 @@ published here to satisfy that licence.
 
 Changed by AudioScout, 2026:
 
+- **Opt-in segmented PostgreSQL compaction** (17 December): detect the v2
+  schema, read its hash segments in the same snapshot as the old packed
+  arrays and write buffer, and delete from both generations. Stage one
+  track in a connection-local table before taking the shared writer lock,
+  then publish all fingerprints and metadata in one commit.
+
 - **Ordered compact lookup merge** (27 November): retrieve the same per-hash
   capped, excluded and deduplicated tuples using `DISTINCT ON` over `UNION ALL`.
   PostgreSQL can merge the ordered branches and stop at the cap instead of

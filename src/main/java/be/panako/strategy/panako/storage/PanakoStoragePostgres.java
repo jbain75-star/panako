@@ -105,6 +105,8 @@ public class PanakoStoragePostgres implements PanakoStorage {
 	};
 
 	private final boolean compact;
+	private boolean segmentedCompact;
+	private final boolean stageWrites = "true".equals(System.getenv("FP_COMPACT_SEGMENTS_V2"));
 	private final Map<Long, List<long[]>> storeQueue;
 	private final Map<Long, List<long[]>> deleteQueue;
 	private final Map<Long, List<Long>> queryQueue;
@@ -298,6 +300,16 @@ public class PanakoStoragePostgres implements PanakoStorage {
 						+ "AND to_regprocedure('panako_compact_delete_fingerprints(bigint[],integer[],integer[],integer[])') IS NOT NULL")) {
 					r.next(); if (!r.getBoolean(1)) throw new IllegalStateException("Incomplete compact storage schema");
 				}
+				boolean segmentsInstalled;
+				try (ResultSet r = statement.executeQuery("SELECT to_regprocedure('panako_compact_schema_v2()') IS NOT NULL")) {
+					r.next(); segmentsInstalled = r.getBoolean(1);
+				}
+				if (segmentsInstalled) {
+					if (stageWrites) segmentedCompact = true;
+					else try (ResultSet r = statement.executeQuery("SELECT EXISTS (SELECT 1 FROM panako_fingerprint_hash_segments_v2)")) {
+						r.next(); segmentedCompact = r.getBoolean(1);
+					}
+				}
 			}
 		} catch (SQLException e) {
 			throw new RuntimeException("Could not validate compact fingerprint storage", e);
@@ -375,6 +387,61 @@ public class PanakoStoragePostgres implements PanakoStorage {
 	}
 
 	@Override
+	public void storeResource(long resourceID, String path, float duration, int fingerprints) {
+		if (!stagesTrack()) {
+			PanakoStorage.super.storeResource(resourceID, path, duration, fingerprints);
+			return;
+		}
+		List<long[]> queue = queueForCurrentThread(storeQueue);
+		Connection c = connection();
+		try {
+			c.setAutoCommit(false);
+			try (Statement ddl = c.createStatement()) {
+				ddl.execute("CREATE TEMP TABLE IF NOT EXISTS panako_store_stage_v2 "
+						+ "(hash bigint NOT NULL,t integer NOT NULL,f integer NOT NULL) ON COMMIT DELETE ROWS");
+			}
+			if (queue != null) {
+				try (PreparedStatement stage = c.prepareStatement("INSERT INTO pg_temp.panako_store_stage_v2 VALUES (?,?,?)")) {
+					int batchSize = Config.getInt(Key.PANAKO_PG_BATCH_SIZE);
+					int rows = 0;
+					for (long[] data : queue) {
+						if (data[1] != resourceID) throw new SQLException("Staged fingerprint belongs to a different resource");
+						stage.setLong(1, data[0]);
+						stage.setInt(2, (int) data[2]);
+						stage.setInt(3, (int) data[3]);
+						stage.addBatch();
+						if (++rows % batchSize == 0) stage.executeBatch();
+					}
+					stage.executeBatch();
+				}
+			}
+			try (PreparedStatement publish = c.prepareStatement("SELECT panako_publish_staged_v2(?,?,?,?)")) {
+				publish.setInt(1, (int) resourceID);
+				publish.setString(2, path);
+				publish.setFloat(3, duration);
+				publish.setInt(4, fingerprints);
+				publish.execute();
+			}
+			c.commit();
+		} catch (SQLException | RuntimeException e) {
+			try {
+				c.rollback();
+			} catch (SQLException rollbackFailure) {
+				e.addSuppressed(rollbackFailure);
+				close();
+			}
+			throw new RuntimeException("Could not publish staged fingerprints", e);
+		} finally {
+			if (queue != null) queue.clear();
+			autoCommit(c);
+		}
+	}
+
+	public boolean stagesTrack() {
+		return segmentedCompact && stageWrites;
+	}
+
+	@Override
 	public PanakoResourceMetadata getMetadata(long identifier) {
 		String sql = "SELECT path,duration,fingerprints FROM panako_resource WHERE resource_id = ?";
 		try (PreparedStatement statement = connection().prepareStatement(sql)) {
@@ -398,7 +465,8 @@ public class PanakoStoragePostgres implements PanakoStorage {
 	@Override
 	public void deleteMetadata(long resourceID) {
 		if (compact) {
-			try (PreparedStatement statement = connection().prepareStatement("SELECT panako_compact_delete_resource(?)")) {
+			try (PreparedStatement statement = connection().prepareStatement(segmentedCompact
+					? "SELECT panako_compact_delete_resource_v2(?)" : "SELECT panako_compact_delete_resource(?)")) {
 				statement.setInt(1, Math.toIntExact(resourceID));
 				statement.execute();
 				return;
@@ -542,7 +610,8 @@ public class PanakoStoragePostgres implements PanakoStorage {
 			}
 			arrays[0] = c.createArrayOf("bigint", hashes);
 			for (int j = 0; j < 3; j++) arrays[j + 1] = c.createArrayOf("integer", values[j]);
-			try (PreparedStatement statement = c.prepareStatement("SELECT panako_compact_delete_fingerprints(?,?,?,?)")) {
+			try (PreparedStatement statement = c.prepareStatement(segmentedCompact
+					? "SELECT panako_compact_delete_fingerprints_v2(?,?,?,?)" : "SELECT panako_compact_delete_fingerprints(?,?,?,?)")) {
 				for (int j = 0; j < 4; j++) statement.setArray(j + 1, arrays[j]);
 				statement.execute();
 			}
@@ -576,6 +645,9 @@ public class PanakoStoragePostgres implements PanakoStorage {
                     + "UNION ALL SELECT * FROM panako_compact_packed_hits(bounds.low_hash,bounds.high_hash,bounds.avoid,bounds.max_hits)"
                     + ") hits ORDER BY hash,resource_id,t,f LIMIT nullif(greatest(bounds.max_hits,0),0)) f ON true";
 
+    static final String SEGMENTED_QUERY_SQL = "SELECT q.query_hash,f.hash,f.resource_id,f.t,f.f FROM unnest(?) q(query_hash) "
+                    + "CROSS JOIN LATERAL panako_compact_hits_v2(q.query_hash - ?,q.query_hash + ?,?::integer[],?::integer) f";
+
 	@Override
 	public void processQueryQueue(Map<Long, List<PanakoHit>> matchAccumulator, int range) {
 		processQueryQueue(matchAccumulator, range, new HashSet<Integer>());
@@ -604,7 +676,7 @@ public class PanakoStoragePostgres implements PanakoStorage {
             // hashes every tuple and sorts the entire union for every hash.
             // Keep this in one statement: a concurrent compaction must not move
             // a tuple between the two reads' snapshots and make it disappear.
-            sql = COMPACT_QUERY_SQL;
+            sql = segmentedCompact ? SEGMENTED_QUERY_SQL : COMPACT_QUERY_SQL;
 		} else {
 			sql = "SELECT q.query_hash, f.hash, f.resource_id, f.t, f.f "
 					+ "FROM unnest(?) AS q(query_hash) "
@@ -824,6 +896,7 @@ public class PanakoStoragePostgres implements PanakoStorage {
 				if (compact) {
 					statement.execute("SELECT pg_advisory_xact_lock(179108082)");
 					statement.execute("TRUNCATE panako_fingerprint_hash_packed,panako_fingerprint_resource_packed");
+					if (segmentedCompact) statement.execute("TRUNCATE panako_fingerprint_hash_segments_v2");
 				}
 				statement.execute("TRUNCATE panako_fingerprint,panako_resource");
 			}
