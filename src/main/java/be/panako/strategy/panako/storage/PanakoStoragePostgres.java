@@ -304,12 +304,7 @@ public class PanakoStoragePostgres implements PanakoStorage {
 				try (ResultSet r = statement.executeQuery("SELECT to_regprocedure('panako_compact_schema_v2()') IS NOT NULL")) {
 					r.next(); segmentsInstalled = r.getBoolean(1);
 				}
-				if (segmentsInstalled) {
-					if (stageWrites) segmentedCompact = true;
-					else try (ResultSet r = statement.executeQuery("SELECT EXISTS (SELECT 1 FROM panako_fingerprint_hash_segments_v2)")) {
-						r.next(); segmentedCompact = r.getBoolean(1);
-					}
-				}
+				segmentedCompact = segmentsInstalled;
 			}
 		} catch (SQLException e) {
 			throw new RuntimeException("Could not validate compact fingerprint storage", e);

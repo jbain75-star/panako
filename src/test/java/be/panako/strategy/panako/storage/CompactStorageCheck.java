@@ -30,6 +30,11 @@ public final class CompactStorageCheck {
         require(refused, "Missing schema must fail closed");
         try (Connection c=DriverManager.getConnection(url,System.getenv("PANAKO_PG_USER"),""); Statement st=c.createStatement()) {
             st.execute(Files.readString(Path.of(args[0])));
+            if (args.length == 2) {
+                st.execute(Files.readString(Path.of(args[1])));
+                checkSegmentTransition(st);
+                return;
+            }
             PanakoStoragePostgres store = new PanakoStoragePostgres();
             store.storeMetadata(42, "example.wav", 30, 5);
             for (int r=40;r<45;r++) store.addToStoreQueue(100,r,r*2,4);
@@ -50,5 +55,30 @@ public final class CompactStorageCheck {
             store.close();
         }
         System.out.println("JAVA COMPACT STORAGE: PASS");
+    }
+
+    private static void checkSegmentTransition(Statement st) throws SQLException {
+        require(!"true".equals(System.getenv("FP_COMPACT_SEGMENTS_V2")), "Open the reader with staged writes off");
+        PanakoStoragePostgres store = new PanakoStoragePostgres();
+        try {
+            store.addToStoreQueue(100,42,80,4);
+            store.processStoreQueue();
+            Map<Long,List<PanakoHit>> before = new HashMap<>();
+            store.addToQueryQueue(100);
+            store.processQueryQueue(before,0,Set.of());
+            require(before.getOrDefault(100L,List.of()).size()==1,"Read the tuple in the buffer");
+            try (ResultSet r=st.executeQuery("SELECT panako_compact_batch_v2('panako_fingerprint_p000',500)")) {
+                require(r.next() && r.getInt(1)==1,"Move the tuple into a v2 segment");
+            }
+            Map<Long,List<PanakoHit>> after = new HashMap<>();
+            store.addToQueryQueue(100);
+            store.processQueryQueue(after,0,Set.of());
+            require(after.getOrDefault(100L,List.of()).size()==1,"An open reader must still see the tuple after packing");
+            store.clear();
+            try (ResultSet r=st.executeQuery("SELECT count(*) FROM panako_fingerprint_hash_segments_v2")) {
+                require(r.next() && r.getInt(1)==0,"Clear must remove segments created after startup");
+            }
+        } finally { store.close(); }
+        System.out.println("OPEN READER SEES NEW SEGMENTS: PASS");
     }
 }
