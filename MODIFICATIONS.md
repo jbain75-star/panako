@@ -7,6 +7,23 @@ published here to satisfy that licence.
 
 Changed by AudioScout, 2026:
 
+- **Opt-in segmented PostgreSQL compaction** (17 December): detect the v2
+  schema, read its hash segments in the same snapshot as the old packed
+  arrays and write buffer, and delete from both generations. Stage one
+  track in a connection-local table before taking the shared writer lock,
+  then publish all fingerprints and metadata in one commit. Readers use the
+  v2-aware path even before the first segment appears, and non-compact startup
+  refuses a database containing segments. Staged clear invalidates Panako cache
+  entries without deleting unrelated files in the cache directory.
+  [Paired Java lookup results](https://github.com/jbain75-star/AudioScout/blob/devin/1797509310-panako-combined-v2/fingerprint-service/docs/compact-storage-v2.md#paired-java-lookup-benchmark)
+  cover 200k/min with packing paused and active, and a 30-minute 76k/min
+  folding soak. The final scratch follow-up used a lower fold trigger and
+  ran for 30 minutes at each of 76k/min and 200k/min. All 900 paired hit
+  digests and row counts matched. Median segment counts in the first and
+  last minutes differed by less than 0.4% at both rates, with temporary
+  bursts between them. The 76k wide p95 gap narrowed to 5.8%; the
+  no-regression gate remains open.
+
 - **Ordered compact lookup merge** (27 November): retrieve the same per-hash
   capped, excluded and deduplicated tuples using `DISTINCT ON` over `UNION ALL`.
   PostgreSQL can merge the ordered branches and stop at the cap instead of

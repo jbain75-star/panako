@@ -71,6 +71,11 @@ public interface PanakoStorage {
 	 */
 	void processStoreQueue();
 
+	default void storeResource(long resourceID, String path, float duration, int fingerprints) {
+		processStoreQueue();
+		storeMetadata(resourceID, path, duration, fingerprints);
+	}
+
 	/**
 	 * Return the meta-data for a resource with a certain internal resource identifier.
 	 * @param identifier The resource identifier.

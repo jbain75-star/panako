@@ -228,6 +228,16 @@ public class PanakoStorageFile implements PanakoStorage {
 
 	}
 
+	public void clearCacheEntries() {
+		File[] entries = storeDir.listFiles((dir, name) -> name.matches("-?\\d+(?:\\.tdb|_meta_data\\.txt)"));
+		if (entries == null) throw new IllegalStateException("Could not list fingerprint cache " + storeDir);
+		for (File entry : entries) {
+			if (entry.isFile() && !entry.delete()) {
+				throw new IllegalStateException("Could not remove cached fingerprints at " + entry);
+			}
+		}
+	}
+
 	public void clear() {
 		FileUtils.rm(storeDir.getAbsolutePath());
 
@@ -242,4 +252,3 @@ public class PanakoStorageFile implements PanakoStorage {
 		System.out.println(message);
 	}
 }
-
