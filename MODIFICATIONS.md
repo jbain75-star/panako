@@ -12,6 +12,11 @@ Changed by AudioScout, 2026:
   arrays and write buffer, and delete from both generations. Stage one
   track in a connection-local table before taking the shared writer lock,
   then publish all fingerprints and metadata in one commit.
+  [Paired Java lookup results](https://github.com/jbain75-star/AudioScout/blob/devin/1797509310-panako-combined-v2/fingerprint-service/docs/compact-storage-v2.md#paired-java-lookup-benchmark)
+  cover 200k/min with packing paused and active, and a 30-minute 76k/min
+  folding soak. All paired hit digests matched, but the no-regression
+  latency gate was not met consistently. The pacing and reader follow-up
+  candidates were not adopted.
 
 - **Ordered compact lookup merge** (27 November): retrieve the same per-hash
   capped, excluded and deduplicated tuples using `DISTINCT ON` over `UNION ALL`.
