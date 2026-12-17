@@ -684,7 +684,12 @@ public class PanakoStrategy extends Strategy {
 
 	@Override
 	public void clear() {
-		getStorage().clear();
+		PanakoStorage db = getStorage();
+		if (db instanceof PanakoStoragePostgres && ((PanakoStoragePostgres) db).stagesTrack()
+				&& (Config.getBoolean(Key.PANAKO_CACHE_TO_FILE) || Config.getBoolean(Key.PANAKO_USE_CACHED_PRINTS))) {
+			PanakoStorageFile.getInstance().clear();
+		}
+		db.clear();
 	}
 
 	public String metadata(String path) {
