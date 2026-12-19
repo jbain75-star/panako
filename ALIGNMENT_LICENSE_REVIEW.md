@@ -31,3 +31,10 @@ boundary apply. Preserve notices, publish this modification and its synthetic
 checks in the public fork, pin the published tested revision in AudioScout, and
 retain the existing source opportunity and reproducible build instructions.
 No dependency source, production audio, or private fingerprint fixture is added.
+
+## 19 December 2026: stable audio fingerprint extraction
+
+The fix is in Panako's event-point extractor, not JGaborator or TarsosDSP.
+Keep the existing notices and source offer. Publish the Panako change and
+synthetic regression under the fork's existing license, and pin the exact
+tested public commit and unchanged dependencies in the consuming image.

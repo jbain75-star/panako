@@ -151,13 +151,14 @@ public class PanakoEventPointProcessor implements AudioProcessor {
 	@Override
 	public void processingFinished() {
 		gaborator.processingFinished();
-		
-		//calculate the fft
-		List<float[]> allMagnitudes = gaborator.getCoefficents();
-		
+		processMagnitudes(gaborator.getCoefficents());
+	}
+
+	void processMagnitudes(List<float[]> allMagnitudes) {
+		int bandCount = allMagnitudes.isEmpty() ? 0 : bandpassCount(allMagnitudes.get(0).length);
 		for(float[] currentMagnitudes : allMagnitudes) {
-			
-			magnitudes[magnitudesIndex]=currentMagnitudes;
+			magnitudes[magnitudesIndex] = currentMagnitudes.length == bandCount
+					? currentMagnitudes : Arrays.copyOf(currentMagnitudes, bandCount);
 			
 			//store the frame magnitudes
 			previousMagnitudes.put(analysisFrameIndex, magnitudes[magnitudesIndex]);
@@ -213,6 +214,18 @@ public class PanakoEventPointProcessor implements AudioProcessor {
 		}
 		
 		packEventPointsIntoFingerprints(eventPoints,fingerprints);
+	}
+
+	private int bandpassCount(int width) {
+		// JGaborator's final center slot is the uninitialized lowpass band.
+		// Probe its addressability, not its value: if width is already out of
+		// bounds, JGaborator included that slot in the coefficient frames.
+		try {
+			gaborator.bandCenters(width);
+			return width;
+		} catch (IndexOutOfBoundsException extraLowpassBand) {
+			return width - 1;
+		}
 	}
 
 	/**
