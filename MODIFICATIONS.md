@@ -166,3 +166,7 @@ Changed by AudioScout, 2026:
   bounded tempo/offset vote recover complete candidates missed by random pair
   sampling. The existing acceptance gates and broad-search path are retained.
   See `CANDIDATE_VERIFICATION.md` and `ALIGNMENT_LICENSE_REVIEW.md`.
+- **Stable audio fingerprint extraction**: exclude JGaborator's optional
+  trailing lowpass slot before Panako selects spectral peaks. This keeps
+  the bandpass fingerprints independent of an uninitialized center in the
+  pinned dependency, without changing that dependency.
